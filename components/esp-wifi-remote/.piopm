@@ -1,1 +1,0 @@
-{"type": "library", "name": "esp-wifi-remote", "version": "0.0.0+20260508205710.sha.4c05935", "spec": {"owner": null, "id": null, "name": "esp-wifi-remote", "requirements": null, "uri": "git+https://github.com/espressif/esp-wifi-remote.git"}}

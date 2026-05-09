@@ -64,7 +64,9 @@ void set_control_cmd(const control_cmd_t *in) {
 // ================ LVGL UI task (Core 0) ================
 
 static void task_lvgl_update(void *arg) {
+    bsp_display_lock(0);
     lvgl_ui_init();
+    bsp_display_unlock();
 
     const TickType_t period = pdMS_TO_TICKS(50);
     TickType_t last_wake = xTaskGetTickCount();
@@ -75,6 +77,13 @@ static void task_lvgl_update(void *arg) {
 
         if (bsp_display_lock(0)) {
             lvgl_ui_update(&state);
+
+            // 读取摇杆控制指令，更新共享状态
+            control_cmd_t cmd;
+            lvgl_ui_get_control_cmd(&cmd.vx, &cmd.vy, &cmd.w, &cmd.active);
+            cmd.follow_mode = lvgl_ui_get_follow_mode();
+            set_control_cmd(&cmd);
+
             bsp_display_unlock();
         }
 
@@ -89,6 +98,7 @@ static void task_microros(void *arg) {
 
     const TickType_t period = pdMS_TO_TICKS(10);
     TickType_t last_wake = xTaskGetTickCount();
+    int tick = 0;
 
     while (1) {
         microros_node_spin();
@@ -97,6 +107,9 @@ static void task_microros(void *arg) {
         get_control_cmd(&cmd);
         if (cmd.active) {
             microros_node_publish_cmd_vel(cmd.vx, cmd.vy, cmd.w);
+            if (++tick % 100 == 0) {  // log every ~1s
+                ESP_LOGI(TAG, "PUB cmd_vel: vx=%.2f w=%.2f", cmd.vx, cmd.w);
+            }
         }
         if (cmd.follow_mode) {
             microros_node_publish_follow(true);
@@ -128,7 +141,7 @@ void app_main(void) {
     g_state_mutex = xSemaphoreCreateMutex();
     g_cmd_mutex   = xSemaphoreCreateMutex();
 
-    xTaskCreatePinnedToCore(task_lvgl_update, "lvgl_ui", 16384, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(task_lvgl_update, "lvgl_ui", 32768, NULL, 5, NULL, 0);
     xTaskCreatePinnedToCore(task_microros, "microros", 32768, NULL, 4, NULL, 1);
 
     ESP_LOGI(TAG, "System ready.");

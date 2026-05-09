@@ -93,4 +93,32 @@ Flash	      board_upload.flash_size = 16MB
 显示	       bsp_display_start()
 
 
-闪屏是 LVGL 缓冲区刷新冲突。BSP 默认单缓冲 + 没开防撕裂
+
+
+
+*解决联网问题*
+文件	改动
+idf_component.yml	换掉本地 EPPP esp-wifi-remote → 加管理组件 espressif/esp_wifi_remote + espressif/esp_hosted
+sdkconfig.defaults	加 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y、CONFIG_ESP_HOSTED_CP_TARGET_ESP32C6=y
+microros_node.c	AT 命令全部删掉 → esp_wifi_remote_init() + esp_wifi_connect() + POSIX socket 传输
+microros_node/CMakeLists.txt	加 esp_wifi_remote 组件依赖和 injected header 路径
+
+
+加了 CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y — 这个配置 SDIO 引脚映射，之前没有导致 esp_wifi_remote_init 崩溃
+WiFi 初始化放回 microros_node_init — 有正确的事件注册 → 启动 → 等待 IP 流程
+屏显在 WiFi 之前初始化 — 即使 WiFi 失败屏幕也不会黑
+
+*esp_hosted_init() 必须在 esp_wifi_remote_init() 之前调用！*
+
+
+看到 WiFi connected → C6 WiFi OK
+看到 micro-ROS ready! → 连上 Agent 了
+触摸摇杆时看到 PUB cmd_vel: vx=... → 正在发指令
+ros2 topic echo /cmd_vel
+如果 PC 上看不到消息 → P4 没发到 Agent。如果能看到 → Agent 没转发给小车
+
+
+
+P4 控制器	                             小车
+发布	cmd_vel, leader_follow	     odom, imu, scan
+订阅	odom, imu, scan	       cmd_vel, leader_follow

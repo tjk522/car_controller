@@ -36,6 +36,11 @@ void lvgl_ui_update(const fishbot_state_t *state);
  */
 void lvgl_ui_get_control_cmd(float *vx, float *vy, float *w, bool *active);
 
+/**
+ * @brief 获取跟随模式开关状态
+ */
+bool lvgl_ui_get_follow_mode(void);
+
 #ifdef __cplusplus
 }
 #endif

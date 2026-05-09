@@ -12,8 +12,10 @@
 
 #include "lvgl_ui.h"
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 
 static const char *TAG = "lvgl_ui";
 
@@ -91,8 +93,8 @@ static void create_page_dashboard(lv_obj_t *parent) {
 
 // ================ 雷达页 ================
 
-#define RADAR_SIZE 500  // 雷达画布大小 (像素)
-#define RADAR_SCALE 80  // 每米像素数 (500px / 6m ≈ 83)
+#define RADAR_SIZE 300  // 雷达画布大小 (像素), 300x300x2=180KB
+#define RADAR_SCALE 50  // 每米像素数 (300px / 6m = 50)
 
 static void create_page_radar(lv_obj_t *parent) {
     // 标题
@@ -106,8 +108,14 @@ static void create_page_radar(lv_obj_t *parent) {
     lv_obj_set_size(g_canvas_radar, RADAR_SIZE, RADAR_SIZE);
     lv_obj_align(g_canvas_radar, LV_ALIGN_CENTER, 0, 10);
 
-    // 分配画布缓冲
-    g_radar_buf = lv_mem_alloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(RADAR_SIZE, RADAR_SIZE));
+    // 分配画布缓冲（DMA 对齐，避免渲染撕裂）
+    size_t buf_size = LV_CANVAS_BUF_SIZE_TRUE_COLOR(RADAR_SIZE, RADAR_SIZE);
+    g_radar_buf = heap_caps_malloc(buf_size, MALLOC_CAP_DMA);
+    if (!g_radar_buf) {
+        ESP_LOGE(TAG, "Canvas buf alloc failed (%d bytes)", buf_size);
+        return;
+    }
+    memset(g_radar_buf, 0, buf_size);
     lv_canvas_set_buffer(g_canvas_radar, g_radar_buf, RADAR_SIZE, RADAR_SIZE, LV_IMG_CF_TRUE_COLOR);
 }
 
@@ -151,32 +159,33 @@ static void update_radar_page(const fishbot_state_t *state) {
 static void joystick_event_cb(lv_event_t *e) {
     lv_obj_t *obj = lv_event_get_target(e);
     lv_indev_t *indev = lv_indev_get_act();
+    lv_event_code_t code = lv_event_get_code(e);
+
+    if (code == LV_EVENT_RELEASED) {
+        lv_obj_set_pos(g_joystick_knob, 0, 0);
+        g_joystick_x = 0; g_joystick_y = 0;
+        g_joystick_active = false;
+        return;
+    }
 
     lv_point_t point;
     lv_indev_get_vect(indev, &point);
-
-    // 限制摇杆范围
-    int max_r = 80;
     int dx = point.x, dy = point.y;
+
+    // 死区: 位移小于 5px 忽略，避免触摸抖动
+    if (abs(dx) < 5 && abs(dy) < 5) return;
+
+    // 限制摇杆范围 (max 80px)
+    int max_r = 80;
     if (dx * dx + dy * dy > max_r * max_r) {
         float scale = max_r / sqrtf(dx * dx + dy * dy);
         dx *= scale; dy *= scale;
     }
 
     lv_obj_set_pos(g_joystick_knob, dx, dy);
-
-    // 计算速度 (-100 ~ 100)
     g_joystick_x = (dx * 100) / max_r;
     g_joystick_y = (dy * 100) / max_r;
-
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) {
-        // 松手归零
-        lv_obj_set_pos(g_joystick_knob, 0, 0);
-        g_joystick_x = 0; g_joystick_y = 0;
-        g_joystick_active = false;
-    } else {
-        g_joystick_active = true;
-    }
+    g_joystick_active = true;
 }
 
 static void create_page_joystick(lv_obj_t *parent) {
@@ -341,7 +350,9 @@ void lvgl_ui_update(const fishbot_state_t *state) {
 
 void lvgl_ui_get_control_cmd(float *vx, float *vy, float *w, bool *active) {
     *vx = g_cmd_vx; *vy = g_cmd_vy; *w = g_cmd_w;
-    *active = g_cmd_active;
-    // 也输出跟随模式状态
-    if (g_follow_enabled) *active = false;  // 跟随模式下摇杆不生效
+    *active = g_cmd_active && !g_follow_enabled;  // 跟随模式下摇杆不生效
+}
+
+bool lvgl_ui_get_follow_mode(void) {
+    return g_follow_enabled;
 }
