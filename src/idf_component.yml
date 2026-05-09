@@ -1,0 +1,3 @@
+dependencies:
+  espressif/esp32_p4_function_ev_board: "*"
+  lvgl/lvgl: "==8.3.11"

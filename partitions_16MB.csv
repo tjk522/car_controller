@@ -1,0 +1,5 @@
+# 16MB Flash partition table for ESP32-P4
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xF000,  0x1000,
+factory,  app,  factory, ,        8M,
+storage,  data, fat,      ,        7M,
